@@ -283,6 +283,79 @@ async function verifyProjectTodos(page, touch = false) {
   return renamed;
 }
 
+async function verifyTabViewport(page) {
+  const pane = page.getByRole('main', { name: '项目画布' }).locator('.react-flow__pane');
+  const readViewport = () =>
+    page.locator('.react-flow__viewport').evaluate((element) => {
+      const matrix = new DOMMatrix(getComputedStyle(element).transform);
+      return { x: matrix.e, y: matrix.f, zoom: matrix.a };
+    });
+  const blank = await pane.evaluate((element) => {
+    const bounds = element.getBoundingClientRect();
+    return {
+      x: Math.round(bounds.left + bounds.width * 0.7),
+      y: Math.round(bounds.top + bounds.height * 0.15),
+    };
+  });
+
+  await page.mouse.move(blank.x, blank.y);
+  await page.mouse.down({ button: 'middle' });
+  await page.mouse.move(blank.x - 120, blank.y - 60, { steps: 6 });
+  await page.mouse.up({ button: 'middle' });
+  await page.waitForTimeout(200);
+  const panned = await readViewport();
+
+  const tabs = page.getByRole('tablist', { name: '打开的分支文件' });
+  const count = await tabs.getByRole('tab').count();
+  const activeIndex = await tabs
+    .getByRole('tab')
+    .evaluateAll((elements) => elements.findIndex((element) => element.classList.contains('is-active')));
+  assert.ok(activeIndex >= 0, 'The active tab must be discoverable.');
+  await page.getByRole('button', { name: '新建分支标签页' }).click();
+  await tabs.getByRole('tab').nth(count).waitFor();
+  await page.waitForTimeout(700);
+  const opened = await readViewport();
+  assert.ok(
+    Math.abs(opened.zoom - panned.zoom) > 0.001 || Math.abs(opened.x - panned.x) > 1,
+    'A fresh tab must not reuse the previous viewport.',
+  );
+
+  await tabs.getByRole('tab').nth(activeIndex).click();
+  await page.waitForTimeout(400);
+  const restored = await readViewport();
+  assert.ok(
+    Math.abs(restored.x - panned.x) < 2 &&
+      Math.abs(restored.y - panned.y) < 2 &&
+      Math.abs(restored.zoom - panned.zoom) < 0.002,
+    'Switching back to a tab must restore its own viewport instead of fitting the whole graph.',
+  );
+
+  await page.mouse.move(blank.x, blank.y);
+  await page.keyboard.down('Shift');
+  await page.mouse.wheel(0, 160);
+  await page.keyboard.up('Shift');
+  await page.waitForTimeout(250);
+  const shifted = await readViewport();
+  assert.ok(Math.abs(shifted.zoom - restored.zoom) < 0.002, 'Shift + wheel must not zoom.');
+  assert.ok(
+    Math.abs(shifted.x - (restored.x - 160)) < 24,
+    'Shift + wheel must pan the canvas horizontally.',
+  );
+  assert.ok(Math.abs(shifted.y - restored.y) < 2, 'Shift + wheel must keep the vertical offset.');
+
+  await page.keyboard.down('Alt');
+  await page.mouse.wheel(0, 160);
+  await page.keyboard.up('Alt');
+  await page.waitForTimeout(250);
+  const alted = await readViewport();
+  assert.ok(Math.abs(alted.zoom - restored.zoom) < 0.002, 'Alt + wheel must not zoom.');
+  assert.ok(
+    Math.abs(alted.y - (shifted.y - 160)) < 24,
+    'Alt + wheel must pan the canvas vertically.',
+  );
+  assert.ok(Math.abs(alted.x - shifted.x) < 2, 'Alt + wheel must keep the horizontal offset.');
+}
+
 async function verifyMobileWorkspace(browser, url) {
   const context = await browser.newContext({
     viewport: { width: 320, height: 640 },
@@ -575,6 +648,7 @@ try {
       await verifyConnections(page);
       await verifyMobileWorkspace(browser, `${origin}${base}`);
       await verifyLinkedProjectFile(page, fixture);
+      await verifyTabViewport(page);
     } else {
       await page.getByTestId('project-menu').click();
       assert.equal(await page.getByRole('button', { name: '导入并同步 .branch.json' }).count(), 0);

@@ -1,5 +1,19 @@
 # Changelog
 
+## 2026-12-12
+
+- **标签页独立视口（Per-tab Viewport Memory）**：
+  - 新增 `apps/web/src/canvas-viewport.ts`，提供滚轮手势折算（`resolveWheelPan`）与视口缓存校验（`sanitizeViewport`）；
+  - 每个标签页各自记忆平移与缩放，切回来按记忆还原，不再回落到全局 `fitView`；关闭标签页会清理对应缓存；
+  - 2D ↔ 3D 往返改用 `defaultViewport` 作为重挂载初始视口，同样不再跳回全局视图；
+  - 修正 `FlowViewportController` 的 fit 副作用：只在 `fitTrigger` 真正递增时执行，避免 `projectKey` / `rootId` 变化引发二次全局适配。
+- **Shift / Alt + 滚轮平移**：
+  - `Shift` + 滚轮横向平移、`Alt` + 滚轮纵向平移（同时按下双向平移），裸滚轮仍为缩放；
+  - 节点 Markdown 笔记、小地图与缩放控件保留原生行为，不被手势劫持；
+  - 使用捕获阶段的非被动原生监听实现，避免与 React Flow 的滚轮缩放同时生效；
+  - 应用内「操作指南」、设置面板「画布平移与缩放手势」与中英文 README 同步更新。
+- **测试**：新增 `tests/web/canvas-viewport.test.ts`（11 例）；`apps/web/scripts/smoke-web.mjs` 增加标签页视口还原与 Shift / Alt 滚轮断言。typecheck、lint、单元测试、静态构建与 `smoke:static` 全部通过。
+
 ## 2026-11-21
 
 - **内嵌多类型链接与专属图标系统（Embedded Links & Icons）**：

@@ -60,6 +60,7 @@ import {
   type ReactNode,
 } from 'react';
 import CanvasNode, { type CardNode } from './CanvasNode';
+import { resolveWheelPan, sanitizeViewport, type CanvasViewport } from './canvas-viewport';
 import ConnectionDialog, { type ConnectionRequest } from './ConnectionDialog';
 import EdgeStyleBatchDialog from './EdgeStyleBatchDialog';
 import { useCanvasNodeDrag } from './useCanvasNodeDrag';
@@ -165,7 +166,8 @@ function download(filename: string, content: string, mime: string): void {
 
 interface FlowViewportAPI {
   fitView: (options?: FitViewOptions) => Promise<boolean>;
-  getViewport: () => { x: number; y: number; zoom: number };
+  getViewport: () => CanvasViewport;
+  setViewport: (viewport: CanvasViewport, options?: { duration?: number }) => Promise<boolean>;
   screenToFlowPosition: (client: { x: number; y: number }) => { x: number; y: number };
 }
 
@@ -211,19 +213,27 @@ function FlowViewportController({
   });
   const lastFittedEditor = useRef<string | null>(null);
   const lastFittedProject = useRef<string | null>(null);
+  // fitView 只在 fitTrigger 真正递增时执行：切换标签页会改变 projectKey / rootId，
+  // 但那种情况下由 App 负责还原各自标签页的视口，不能再回落到全局视图。
+  const lastFitTrigger = useRef(fitTrigger);
+  const fitContext = useRef({ direction, compact, projectKey, rootId });
+  fitContext.current = { direction, compact, projectKey, rootId };
 
   useEffect(() => {
     if (apiRef) {
       apiRef.current = {
         fitView: reactFlow.fitView,
         getViewport: reactFlow.getViewport,
+        setViewport: reactFlow.setViewport,
         screenToFlowPosition: reactFlow.screenToFlowPosition,
       };
     }
   }, [reactFlow, apiRef]);
 
   useEffect(() => {
-    if (fitTrigger === 0) return;
+    if (fitTrigger === lastFitTrigger.current) return;
+    lastFitTrigger.current = fitTrigger;
+    const { direction, compact, projectKey, rootId } = fitContext.current;
     const timer = window.setTimeout(() => {
       const firstFit = lastFittedProject.current !== projectKey;
       lastFittedProject.current = projectKey;
@@ -234,7 +244,7 @@ function FlowViewportController({
       );
     }, 30);
     return () => window.clearTimeout(timer);
-  }, [fitTrigger, reactFlow, direction, compact, projectKey, rootId]);
+  }, [fitTrigger, reactFlow]);
 
   useEffect(() => {
     if (!focusNodeId) return;
@@ -308,6 +318,9 @@ export default function App({
   const storageRef = useRef<ProjectStorePort | null>(null);
   const [storageScope, setStorageScope] = useState<StorageScope>('local');
   const flowApiRef = useRef<FlowViewportAPI | null>(null);
+  // 每个标签页各自记住画布视口（平移 + 缩放），切回来时还原而不是回落到全局视图。
+  const viewportsRef = useRef(new Map<string, CanvasViewport>());
+  const viewportTabRef = useRef<string | null>(null);
   const [tabs, setTabs] = useState<WorkspaceTab[]>([]);
   const tabsRef = useRef(tabs);
   const openQueue = useRef<Promise<void>>(Promise.resolve());
@@ -368,6 +381,8 @@ export default function App({
   const [showRelations, setShowRelations] = useState(false);
   const [projectView, setProjectView] = useState<ProjectView>('canvas');
   const [viewMode, setViewMode] = useState<ViewMode>('2d');
+  const viewModeRef = useRef(viewMode);
+  viewModeRef.current = viewMode;
   const [highlightSpineIds, setHighlightSpineIds] = useState<string[]>([]);
   const [compactWorkspace, setCompactWorkspace] = useState(
     () => window.matchMedia(COMPACT_WORKSPACE).matches,
@@ -585,8 +600,22 @@ export default function App({
     setFocusNodeId(null);
     setScalePreview(null);
     setHighlightSpineIds([]);
+
+    const tabId = activeTab?.id ?? null;
+    viewportTabRef.current = tabId;
+    const restored =
+      viewModeRef.current === '2d'
+        ? sanitizeViewport(tabId ? viewportsRef.current.get(tabId) : null)
+        : null;
+    if (restored) {
+      // 等这一帧的新节点挂载后再还原，避免与 React Flow 的初始 fitView 抢时序。
+      const frame = window.requestAnimationFrame(() => {
+        void flowApiRef.current?.setViewport(restored, { duration: 0 });
+      });
+      return () => window.cancelAnimationFrame(frame);
+    }
     setFitTrigger((value) => value + 1);
-  }, [tabController]);
+  }, [tabController, activeTab?.id]);
 
   useEffect(() => {
     if (!controller) return;
@@ -609,10 +638,58 @@ export default function App({
 
   const canvasRef = useRef<HTMLElement>(null);
   const file: BranchFile | null = snapshot?.file ?? null;
+  // 画布重挂载（如 3D → 2D）时用记忆视口作为初始视口，避免再次全局适配。
+  const restoredViewport = sanitizeViewport(
+    activeTabId ? viewportsRef.current.get(activeTabId) : null,
+  );
   const missingFileSnapshot = Boolean(activeTab?.localFile && !activeTab.localFile.file);
   const readOnly = controller?.isReadOnly ?? false;
   const layoutDirection = file ? resolveLayoutDirection(file.presentation) : 'vertical';
   const getCanvasZoom = useCallback(() => flowApiRef.current?.getViewport().zoom ?? 1, []);
+
+  // Shift + 滚轮横向平移，Alt + 滚轮纵向平移；裸滚轮仍交给 React Flow 缩放。
+  // React 的 onWheel 是被动监听、无法 preventDefault，所以这里挂原生非被动监听，
+  // 并在捕获阶段拦下事件，避免内层 React Flow 同时执行缩放。
+  // canvasMounted 让监听在画布真正挂载后再绑定（启动瞬间 canvasRef 还是 null）。
+  const canvasMounted = Boolean(file);
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const handleWheel = (event: WheelEvent) => {
+      if (projectView !== 'canvas' || viewMode !== '2d') return;
+      if (event.ctrlKey || event.metaKey) return;
+      const pan = resolveWheelPan({
+        deltaX: event.deltaX,
+        deltaY: event.deltaY,
+        deltaMode: event.deltaMode,
+        shiftKey: event.shiftKey,
+        altKey: event.altKey,
+        viewportHeight: canvas.clientHeight,
+      });
+      if (!pan) return;
+      const target = event.target instanceof Element ? event.target : null;
+      if (
+        target?.closest(
+          '.nowheel, .cm-editor, .react-flow__minimap, .react-flow__controls, .react-flow__panel',
+        )
+      ) {
+        return;
+      }
+      const api = flowApiRef.current;
+      if (!api) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const viewport = api.getViewport();
+      void api.setViewport({
+        x: viewport.x + pan.dx,
+        y: viewport.y + pan.dy,
+        zoom: viewport.zoom,
+      });
+    };
+    canvas.addEventListener('wheel', handleWheel, { passive: false, capture: true });
+    return () => canvas.removeEventListener('wheel', handleWheel, { capture: true });
+  }, [projectView, viewMode, canvasMounted]);
+
   const { guides, ...nodeDragHandlers } = useCanvasNodeDrag({
     editor: controller,
     direction: layoutDirection,
@@ -1290,6 +1367,7 @@ export default function App({
   const handleCloseTab = useCallback(
     (tabId: string, event: React.MouseEvent) => {
       event.stopPropagation();
+      viewportsRef.current.delete(tabId);
       const closing = tabsRef.current.find((tab) => tab.id === tabId);
       if (closing && tabsRef.current.length > 1) {
         setBranchClipboard((current) =>
@@ -2515,8 +2593,19 @@ export default function App({
               selectionOnDrag={!compactWorkspace}
               selectionMode={SelectionMode.Partial}
               panOnDrag={compactWorkspace ? true : [1, 2]}
+              onMoveEnd={(_, viewport) => {
+                const tabId = viewportTabRef.current;
+                if (tabId) {
+                  viewportsRef.current.set(tabId, {
+                    x: viewport.x,
+                    y: viewport.y,
+                    zoom: viewport.zoom,
+                  });
+                }
+              }}
               multiSelectionKeyCode={['Shift', 'Meta']}
-              fitView
+              fitView={!restoredViewport}
+              defaultViewport={restoredViewport ?? undefined}
               fitViewOptions={{ padding: compactWorkspace ? 0.18 : FIT_PADDING[layoutDirection] }}
               minZoom={compactWorkspace ? 0.035 : 0.1}
               maxZoom={2.5}
@@ -2572,6 +2661,7 @@ export default function App({
                     <>
                       <li>拖动空白处平移，双指缩放</li>
                       <li>点选卡片后打开属性查看笔记和任务</li>
+                      <li>切换标签页会保留各自的位置与缩放</li>
                     </>
                   ) : viewMode === '3d' ? (
                     <>
@@ -2580,7 +2670,11 @@ export default function App({
                     </>
                   ) : (
                     <>
-                      <li>左键拖动框选，中键或右键平移</li>
+                      <li>左键拖动框选，中键或右键拖动平移</li>
+                      <li>
+                        滚轮缩放，<kbd>Shift</kbd> + 滚轮横向平移，<kbd>Alt</kbd> + 滚轮纵向平移
+                      </li>
+                      <li>切换标签页会保留各自的位置与缩放</li>
                       <li>
                         拖动节点时按住 <kbd>Ctrl</kbd> 对齐附近节点
                       </li>

@@ -791,6 +791,14 @@ export default function SettingsModal({
                 拖动选中节点的四角调整大小时，按住以下修饰键触发不同的缩放行为。
               </p>
               <div className="wst-keybindings-list">{dragActions.map(renderRow)}</div>
+
+              <div className="wst-keybindings-section-title" style={{ marginTop: 20 }}>
+                画布平移与缩放手势
+              </div>
+              <p className="wst-settings-desc" style={{ marginBottom: 10 }}>
+                滚轮缩放画布；<kbd>Shift</kbd> + 滚轮横向平移，<kbd>Alt</kbd> + 滚轮纵向平移
+                （同时按下则双向平移）。每个标签页会各自记住位置与缩放，切回来不会跳回全局视图。
+              </p>
             </div>
           )}
         </div>

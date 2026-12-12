@@ -43,6 +43,19 @@ The showcase includes a dedicated master guide node (**"Tree Layout Aesthetics &
 
 Both views support horizontal and vertical layouts. Undated parent nodes are positioned using their dated descendants.
 
+## Canvas Controls
+
+| Gesture             | Result                                                                                      |
+| ------------------- | ------------------------------------------------------------------------------------------- |
+| Wheel               | Zoom around the pointer.                                                                    |
+| `Shift` + wheel     | Pan horizontally without changing zoom (wheel down scrolls right).                          |
+| `Alt` + wheel       | Pan vertically without changing zoom; combine with `Shift` to pan on both axes at once.     |
+| Middle / right drag | Pan the canvas; left drag draws a selection box.                                            |
+| Tab switch          | Each tab remembers its own position and zoom, and restores it instead of fitting the graph. |
+| 2D ↔ 3D switch      | Returning to 2D restores the position and zoom you left.                                    |
+
+Markdown notes inside a card keep native scrolling; the wheel gestures never hijack them.
+
 ## Features
 
 - Create, move, copy, cut, paste and collapse branches, including across project tabs.
