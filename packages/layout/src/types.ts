@@ -102,11 +102,33 @@ export interface VisualEdge {
   color?: string;
   /** 2D / SVG 使用的完整样式；3D 继续只消费上面的 color。 */
   style2d: ResolvedEdgeStyle;
+  /** 原始连线的手工锚点覆盖（仅 direct 边生效），省略时自动选边。 */
+  anchors?: EdgeAnchorOverride;
   direct: boolean;
   mixedStyleFields: readonly EdgeStyleField[];
 }
 
 export type AnchorSide = 'left' | 'right' | 'top' | 'bottom';
+
+/** 手工指定的连线锚点：边所在侧 + 沿该边的归一化位置（0..1，缺省 0.5）。 */
+export interface EdgeAnchorPoint {
+  side: AnchorSide;
+  offset?: number;
+}
+
+export interface EdgeAnchorOverride {
+  source?: EdgeAnchorPoint | null;
+  target?: EdgeAnchorPoint | null;
+}
+
+export interface EdgeAnchors {
+  source: Point;
+  target: Point;
+  sourceSide: AnchorSide;
+  targetSide: AnchorSide;
+  sourceOffset: number;
+  targetOffset: number;
+}
 
 export interface DateAnchor {
   date: string;

@@ -10,6 +10,7 @@ import {
   visualEdgeAnchors,
   visualEdgePath,
   resolveEdgeStyle,
+  type EdgeAnchorOverride,
   type LayoutOptions,
   type Point,
   type ResolvedEdgeStyle,
@@ -85,6 +86,7 @@ export function exportSvg(input: SvgExportInput): SvgExportResult {
         originalIds: edge.originalEdgeIds,
         color: edge.color,
         style2d: edge.style2d as ResolvedEdgeStyle | undefined,
+        anchors: edge.anchors,
       }))
     : input.edges.map((edge) => ({
         id: edge.id,
@@ -94,6 +96,7 @@ export function exportSvg(input: SvgExportInput): SvgExportResult {
         originalIds: [edge.id],
         color: undefined as string | undefined,
         style2d: undefined as ResolvedEdgeStyle | undefined,
+        anchors: undefined as EdgeAnchorOverride | undefined,
       }));
   const styleOf = (edge: (typeof exportEdges)[number]): ResolvedEdgeStyle =>
     edge.style2d ?? resolveEdgeStyle(edge.type, undefined, edge.color);
@@ -140,7 +143,7 @@ export function exportSvg(input: SvgExportInput): SvgExportResult {
     const targetVisual = input.graph?.nodeById[edge.targetId];
     const path =
       sourceVisual && targetVisual && input.graph
-        ? visualEdgePath(sourceVisual, targetVisual, input.graph.direction)
+        ? visualEdgePath(sourceVisual, targetVisual, input.graph.direction, edge.anchors)
         : pathForNodes(from, to, cfg).path;
     const style = styleOf(edge);
     const marker = markerIds.get(style.color);
@@ -166,7 +169,7 @@ export function exportSvg(input: SvgExportInput): SvgExportResult {
     ) {
       const anchors =
         sourceVisual && targetVisual && input.graph
-          ? visualEdgeAnchors(sourceVisual, targetVisual, input.graph.direction)
+          ? visualEdgeAnchors(sourceVisual, targetVisual, input.graph.direction, edge.anchors)
           : pathForNodes(from, to, cfg).anchors;
       const labelX = (anchors.source.x + anchors.target.x) / 2;
       const labelY = (anchors.source.y + anchors.target.y) / 2;

@@ -194,6 +194,24 @@ describe('canvas edge editing', () => {
     expect(editor.getSnapshot().file.presentation.edgeStyles?.[edge.id]).toEqual(style);
   });
 
+  it('stores manual edge anchors in presentation without touching the domain', async () => {
+    const { editor, edge } = await setup();
+    const beforeSemantic = editor.getSnapshot().file.revisions.semanticHash;
+    const style = {
+      sourceAnchor: { side: 'right' as const, offset: 0.25 },
+      targetAnchor: { side: 'left' as const },
+    };
+
+    await editor.run(setEdgeStyleEntry(editor.getSnapshot().file, edge.id, style)!);
+    expect(editor.getSnapshot().file.presentation.edgeStyles?.[edge.id]).toEqual(style);
+    expect(editor.getSnapshot().file.revisions.semanticHash).toBe(beforeSemantic);
+
+    await editor.undo();
+    expect(editor.getSnapshot().file.presentation.edgeStyles?.[edge.id]).toBeUndefined();
+    await editor.redo();
+    expect(editor.getSnapshot().file.presentation.edgeStyles?.[edge.id]).toEqual(style);
+  });
+
   it('applies and undoes a batch of edge styles in one step', async () => {
     const { editor, domain } = await setup();
     const [first, second] = domain().edges.filter((edge) => edge.type !== 'hierarchy');

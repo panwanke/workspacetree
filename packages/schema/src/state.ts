@@ -59,6 +59,14 @@ export const NodeSizeSchema = z.object({
   height: z.number().positive(),
 });
 
+export const EdgeAnchorSideSchema = z.enum(['left', 'right', 'top', 'bottom']);
+
+export const EdgeAnchorSchema = z.object({
+  side: EdgeAnchorSideSchema,
+  /** 沿该边的归一化位置（0..1），省略时取边中点 0.5。 */
+  offset: z.number().min(0).max(1).optional(),
+});
+
 export const EdgeStyleSchema = z.object({
   color: z
     .string()
@@ -67,6 +75,9 @@ export const EdgeStyleSchema = z.object({
   width: EdgeWidthSchema.optional(),
   lineStyle: EdgeLineStyleSchema.optional(),
   arrow: EdgeArrowSchema.optional(),
+  /** 手工指定的起点/终点锚点，省略时由布局几何自动选择。 */
+  sourceAnchor: EdgeAnchorSchema.optional(),
+  targetAnchor: EdgeAnchorSchema.optional(),
 });
 
 export const GrowthAlgorithmSchema = z.discriminatedUnion('type', [
@@ -93,7 +104,7 @@ export const TopologyGrowthSettingsSchema = z.object({
   strength: z.number().default(0.12),
   localMin: z.number().default(0.92),
   localMax: z.number().default(1.08),
-  lineageMemory: z.number().default(0.70),
+  lineageMemory: z.number().default(0.7),
   lineageMin: z.number().default(0.88),
   lineageMax: z.number().default(1.12),
 });
@@ -111,7 +122,7 @@ export const ProjectGrowthSettingsSchema = z.object({
     strength: 0.12,
     localMin: 0.92,
     localMax: 1.08,
-    lineageMemory: 0.70,
+    lineageMemory: 0.7,
     lineageMin: 0.88,
     lineageMax: 1.12,
   }),
@@ -149,7 +160,7 @@ export const DEFAULT_SCALE_SETTINGS: z.infer<typeof ScaleSettingsSchema> = {
       strength: 0.12,
       localMin: 0.92,
       localMax: 1.08,
-      lineageMemory: 0.70,
+      lineageMemory: 0.7,
       lineageMin: 0.88,
       lineageMax: 1.12,
     },
@@ -200,6 +211,8 @@ export const BranchFileSchema = z.object({
 export type AssetRecord = z.infer<typeof AssetRecordSchema>;
 export type DomainState = z.infer<typeof DomainStateSchema>;
 export type EdgeStyle = z.infer<typeof EdgeStyleSchema>;
+export type EdgeAnchor = z.infer<typeof EdgeAnchorSchema>;
+export type EdgeAnchorSide = z.infer<typeof EdgeAnchorSideSchema>;
 export type LayoutDirection = z.infer<typeof LayoutDirectionSchema>;
 export type GrowthAlgorithm = z.infer<typeof GrowthAlgorithmSchema>;
 export type TopologyGrowthSettings = z.infer<typeof TopologyGrowthSettingsSchema>;

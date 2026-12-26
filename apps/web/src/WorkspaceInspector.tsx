@@ -2,6 +2,7 @@ import {
   buildHierarchy,
   scaleFromSlider,
   sliderFromScale,
+  type EdgeAnchorPoint,
   type LayoutDirection,
   type ResolvedEdgeStyle,
   type VisualEdge,
@@ -87,6 +88,11 @@ interface InspectorProps {
   onRevealEdge: (edge: Edge) => void;
   onSetEdgeNote: (edge: Edge, note: string) => void;
   onApplyEdgeStyle: (edgeId: string, style: EdgeStyle | null) => void;
+  onSetEdgeAnchor: (
+    edgeId: string,
+    endpoint: 'source' | 'target',
+    anchor: EdgeAnchorPoint | null,
+  ) => void;
   onCopyEdgeStyle: (style: ResolvedEdgeStyle) => void;
   onOpenEdgeBatch: () => void;
   onEdgeDraftChange: (dirty: boolean) => void;
@@ -578,7 +584,10 @@ function ScaleField({
 
   return (
     <div className="wst-field wst-scale-field">
-      <div className="wst-scale-field-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+      <div
+        className="wst-scale-field-header"
+        style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}
+      >
         <span className="wst-scale-title">{displayLabel}</span>
         <div className="wst-scale-numeric-wrap">
           <input
@@ -611,8 +620,18 @@ function ScaleField({
           />
         </div>
       </div>
-      {description && <span className="wst-field-desc" style={{ fontSize: 11, color: '#64748b', display: 'block', margin: '2px 0 6px' }}>{description}</span>}
-      <div className="wst-slider-track-wrap" style={{ position: 'relative', width: '100%', display: 'flex', alignItems: 'center' }}>
+      {description && (
+        <span
+          className="wst-field-desc"
+          style={{ fontSize: 11, color: '#64748b', display: 'block', margin: '2px 0 6px' }}
+        >
+          {description}
+        </span>
+      )}
+      <div
+        className="wst-slider-track-wrap"
+        style={{ position: 'relative', width: '100%', display: 'flex', alignItems: 'center' }}
+      >
         <input
           ref={input}
           type="range"
@@ -1221,6 +1240,7 @@ export default function WorkspaceInspector(props: InspectorProps) {
           onRevealEdge={props.onRevealEdge}
           onSetNote={props.onSetEdgeNote}
           onApplyStyle={props.onApplyEdgeStyle}
+          onSetAnchor={props.onSetEdgeAnchor}
           onCopyStyle={props.onCopyEdgeStyle}
           onOpenBatch={props.onOpenEdgeBatch}
           onDraftChange={props.onEdgeDraftChange}

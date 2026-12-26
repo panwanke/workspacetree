@@ -2,7 +2,12 @@
  * T-30 06 §二 Phase 1 验收 6：SVG 导出与画布结构一致，且可选择包含哪些边类型。
  */
 import { describe, expect, it } from 'vitest';
-import { computeTreeLayout, pathForNodes, resolveVisualGraph } from '@workspacetree/layout';
+import {
+  computeTreeLayout,
+  pathForNodes,
+  resolveVisualGraph,
+  visualEdgeAnchors,
+} from '@workspacetree/layout';
 import { exportSvg } from '@workspacetree/export';
 import { createDemoDomain } from '../fixtures/phase1-demo';
 
@@ -188,5 +193,40 @@ describe('T-30 SVG 导出', () => {
     expect(result.svg).toContain('stroke-dasharray="1 5"');
     expect(result.svg).toContain('marker-start="url(#wst-arrow-0)"');
     expect(result.svg).toContain('marker-end="url(#wst-arrow-0)"');
+  });
+
+  it('exports manual edge anchors consistently with the canvas geometry', () => {
+    const edge = domain.edges.find((item) => item.type === 'hierarchy')!;
+    const graph = resolveVisualGraph(domain, {
+      nodePositions: {},
+      verticalNodePositions: {},
+      branchScales: {},
+      nodeScales: {},
+      collapsedByDefault: [],
+      layoutDirection: 'vertical',
+      edgeStyles: {
+        [edge.id]: {
+          sourceAnchor: { side: 'right', offset: 0.25 },
+          targetAnchor: { side: 'left' },
+        },
+      },
+    });
+    const visual = graph.edges.find((item) => item.originalEdgeIds.includes(edge.id))!;
+    const anchors = visualEdgeAnchors(
+      graph.nodeById[visual.sourceId],
+      graph.nodeById[visual.targetId],
+      graph.direction,
+      visual.anchors,
+    );
+    const round = (value: number) => Math.round(value * 100) / 100;
+    const result = exportSvg({
+      nodes: domain.nodes,
+      edges: domain.edges,
+      positions: graph.positions,
+      graph,
+      tasks: domain.tasks,
+    });
+    expect(result.svg).toContain(`d="M ${round(anchors.source.x)},${round(anchors.source.y)}`);
+    expect(result.svg).toContain(` ${round(anchors.target.x)},${round(anchors.target.y)}"`);
   });
 });

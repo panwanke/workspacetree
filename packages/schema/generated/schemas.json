@@ -765,6 +765,50 @@
                   "end",
                   "both"
                 ]
+              },
+              "sourceAnchor": {
+                "type": "object",
+                "properties": {
+                  "side": {
+                    "type": "string",
+                    "enum": [
+                      "left",
+                      "right",
+                      "top",
+                      "bottom"
+                    ]
+                  },
+                  "offset": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  }
+                },
+                "required": [
+                  "side"
+                ]
+              },
+              "targetAnchor": {
+                "type": "object",
+                "properties": {
+                  "side": {
+                    "type": "string",
+                    "enum": [
+                      "left",
+                      "right",
+                      "top",
+                      "bottom"
+                    ]
+                  },
+                  "offset": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  }
+                },
+                "required": [
+                  "side"
+                ]
               }
             }
           }
@@ -809,6 +853,131 @@
               "default": 2,
               "type": "number",
               "exclusiveMinimum": 0
+            },
+            "growth": {
+              "type": "object",
+              "properties": {
+                "enabled": {
+                  "default": false,
+                  "type": "boolean"
+                },
+                "algorithm": {
+                  "default": {
+                    "type": "asymptotic",
+                    "decay": 0.25,
+                    "minRatio": 0.55
+                  },
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "type": {
+                          "type": "string",
+                          "const": "linear"
+                        },
+                        "step": {
+                          "default": 0.1,
+                          "type": "number"
+                        },
+                        "minRatio": {
+                          "default": 0.55,
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "type"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "type": {
+                          "type": "string",
+                          "const": "exponential"
+                        },
+                        "ratio": {
+                          "default": 0.9,
+                          "type": "number"
+                        },
+                        "minRatio": {
+                          "default": 0.55,
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "type"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "type": {
+                          "type": "string",
+                          "const": "asymptotic"
+                        },
+                        "decay": {
+                          "default": 0.25,
+                          "type": "number"
+                        },
+                        "minRatio": {
+                          "default": 0.55,
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "type"
+                      ]
+                    }
+                  ]
+                },
+                "topology": {
+                  "default": {
+                    "enabled": true,
+                    "massDecay": 0.75,
+                    "strength": 0.12,
+                    "localMin": 0.92,
+                    "localMax": 1.08,
+                    "lineageMemory": 0.7,
+                    "lineageMin": 0.88,
+                    "lineageMax": 1.12
+                  },
+                  "type": "object",
+                  "properties": {
+                    "enabled": {
+                      "default": true,
+                      "type": "boolean"
+                    },
+                    "massDecay": {
+                      "default": 0.75,
+                      "type": "number"
+                    },
+                    "strength": {
+                      "default": 0.12,
+                      "type": "number"
+                    },
+                    "localMin": {
+                      "default": 0.92,
+                      "type": "number"
+                    },
+                    "localMax": {
+                      "default": 1.08,
+                      "type": "number"
+                    },
+                    "lineageMemory": {
+                      "default": 0.7,
+                      "type": "number"
+                    },
+                    "lineageMin": {
+                      "default": 0.88,
+                      "type": "number"
+                    },
+                    "lineageMax": {
+                      "default": 1.12,
+                      "type": "number"
+                    }
+                  }
+                }
+              }
             }
           }
         },
@@ -1803,6 +1972,50 @@
                       "end",
                       "both"
                     ]
+                  },
+                  "sourceAnchor": {
+                    "type": "object",
+                    "properties": {
+                      "side": {
+                        "type": "string",
+                        "enum": [
+                          "left",
+                          "right",
+                          "top",
+                          "bottom"
+                        ]
+                      },
+                      "offset": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1
+                      }
+                    },
+                    "required": [
+                      "side"
+                    ]
+                  },
+                  "targetAnchor": {
+                    "type": "object",
+                    "properties": {
+                      "side": {
+                        "type": "string",
+                        "enum": [
+                          "left",
+                          "right",
+                          "top",
+                          "bottom"
+                        ]
+                      },
+                      "offset": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1
+                      }
+                    },
+                    "required": [
+                      "side"
+                    ]
                   }
                 }
               }
@@ -1847,6 +2060,131 @@
                   "default": 2,
                   "type": "number",
                   "exclusiveMinimum": 0
+                },
+                "growth": {
+                  "type": "object",
+                  "properties": {
+                    "enabled": {
+                      "default": false,
+                      "type": "boolean"
+                    },
+                    "algorithm": {
+                      "default": {
+                        "type": "asymptotic",
+                        "decay": 0.25,
+                        "minRatio": 0.55
+                      },
+                      "oneOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "type": {
+                              "type": "string",
+                              "const": "linear"
+                            },
+                            "step": {
+                              "default": 0.1,
+                              "type": "number"
+                            },
+                            "minRatio": {
+                              "default": 0.55,
+                              "type": "number"
+                            }
+                          },
+                          "required": [
+                            "type"
+                          ]
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "type": {
+                              "type": "string",
+                              "const": "exponential"
+                            },
+                            "ratio": {
+                              "default": 0.9,
+                              "type": "number"
+                            },
+                            "minRatio": {
+                              "default": 0.55,
+                              "type": "number"
+                            }
+                          },
+                          "required": [
+                            "type"
+                          ]
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "type": {
+                              "type": "string",
+                              "const": "asymptotic"
+                            },
+                            "decay": {
+                              "default": 0.25,
+                              "type": "number"
+                            },
+                            "minRatio": {
+                              "default": 0.55,
+                              "type": "number"
+                            }
+                          },
+                          "required": [
+                            "type"
+                          ]
+                        }
+                      ]
+                    },
+                    "topology": {
+                      "default": {
+                        "enabled": true,
+                        "massDecay": 0.75,
+                        "strength": 0.12,
+                        "localMin": 0.92,
+                        "localMax": 1.08,
+                        "lineageMemory": 0.7,
+                        "lineageMin": 0.88,
+                        "lineageMax": 1.12
+                      },
+                      "type": "object",
+                      "properties": {
+                        "enabled": {
+                          "default": true,
+                          "type": "boolean"
+                        },
+                        "massDecay": {
+                          "default": 0.75,
+                          "type": "number"
+                        },
+                        "strength": {
+                          "default": 0.12,
+                          "type": "number"
+                        },
+                        "localMin": {
+                          "default": 0.92,
+                          "type": "number"
+                        },
+                        "localMax": {
+                          "default": 1.08,
+                          "type": "number"
+                        },
+                        "lineageMemory": {
+                          "default": 0.7,
+                          "type": "number"
+                        },
+                        "lineageMin": {
+                          "default": 0.88,
+                          "type": "number"
+                        },
+                        "lineageMax": {
+                          "default": 1.12,
+                          "type": "number"
+                        }
+                      }
+                    }
+                  }
                 }
               }
             },

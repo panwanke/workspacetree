@@ -1901,6 +1901,26 @@ button.wst-date-todo-title {
   gap: 7px;
 }
 
+.wst-edge-anchor-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 7px;
+}
+
+.wst-edge-anchor-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.wst-edge-anchor-options .wst-tool.is-selected {
+  border-color: #2563eb;
+  background: #eff6ff;
+  color: #1d4ed8;
+}
+
 .wst-edge-color-section {
   grid-column: 1 / -1;
   display: flex;

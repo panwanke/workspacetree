@@ -253,8 +253,9 @@ input[type='date'] {
   cursor: crosshair;
 }
 
-/* 正在连线时，所有可连接点均发亮提示吸附 */
-.react-flow:has(.react-flow__connectionline) .wst-handle {
+/* 正在连线或重连时，所有可连接点均发亮提示吸附 */
+.react-flow:has(.react-flow__connectionline) .wst-handle,
+.react-flow.is-connecting .wst-handle {
   opacity: 0.85;
   width: 9px !important;
   height: 9px !important;
@@ -262,11 +263,42 @@ input[type='date'] {
   border: 1.5px solid #ffffff !important;
 }
 
-.react-flow:has(.react-flow__connectionline) .wst-handle:hover {
+.react-flow:has(.react-flow__connectionline) .wst-handle:hover,
+.react-flow.is-connecting .wst-handle:hover {
   opacity: 1;
   scale: 1.4;
   background: #1d4ed8 !important;
   box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.4);
+}
+
+/* 选中连线时可直接拖动两端圆点，将端点吸附到节点任意一边 */
+.wst-edge-anchor-handle {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 12px;
+  height: 12px;
+  padding: 0;
+  border: 2px solid #ffffff;
+  border-radius: 50%;
+  background: #2563eb;
+  box-shadow:
+    0 0 0 2px rgba(37, 99, 235, 0.3),
+    0 1px 4px rgb(15 23 42 / 25%);
+  cursor: grab;
+  pointer-events: all;
+  z-index: 20;
+}
+
+.wst-edge-anchor-handle:hover,
+.wst-edge-anchor-handle:active {
+  background: #1d4ed8;
+  scale: 1.25;
+  box-shadow: 0 0 0 4px rgba(37, 99, 235, 0.35);
+}
+
+.wst-edge-anchor-handle:active {
+  cursor: grabbing;
 }
 
 .wst-card.is-cut {
@@ -866,7 +898,7 @@ input[type='date'] {
 
 .wst-mindmap-collapse-btn.is-horizontal {
   right: -10px;
-  top: 50%;
+  top: calc(50% + 22px);
   transform: translateY(-50%);
 }
 
@@ -876,7 +908,7 @@ input[type='date'] {
 
 .wst-mindmap-collapse-btn.is-vertical {
   bottom: -10px;
-  left: 50%;
+  left: calc(50% + 26px);
   transform: translateX(-50%);
 }
 
@@ -1284,7 +1316,10 @@ input[type='date'] {
   border-radius: 6px;
   background: #f8fafc;
   color: #0f172a;
-  font: 12px/1.5 'IBM Plex Mono', Consolas, monospace;
+  font:
+    12px/1.5 'IBM Plex Mono',
+    Consolas,
+    monospace;
   tab-size: 2;
   scrollbar-width: thin;
 }

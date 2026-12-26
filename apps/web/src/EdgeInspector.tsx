@@ -1,6 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
-import { resolveEdgeStyle, type ResolvedEdgeStyle, type VisualEdge } from '@workspacetree/layout';
-import type { BranchFile, Edge, EdgeStyle } from '@workspacetree/schema';
+import {
+  resolveEdgeStyle,
+  type EdgeAnchorPoint,
+  type ResolvedEdgeStyle,
+  type VisualEdge,
+} from '@workspacetree/layout';
+import type { BranchFile, Edge, EdgeAnchorSide, EdgeStyle } from '@workspacetree/schema';
 import { relationLabels } from './ConnectionDialog';
 import {
   addRecentEdgeColor,
@@ -25,6 +30,11 @@ export interface EdgeInspectorProps {
   onRevealEdge: (edge: Edge) => void;
   onSetNote: (edge: Edge, note: string) => void;
   onApplyStyle: (edgeId: string, style: EdgeStyle | null) => void;
+  onSetAnchor: (
+    edgeId: string,
+    endpoint: 'source' | 'target',
+    anchor: EdgeAnchorPoint | null,
+  ) => void;
   onCopyStyle: (style: ResolvedEdgeStyle) => void;
   onOpenBatch: () => void;
   onDraftChange: (dirty: boolean) => void;
@@ -42,6 +52,13 @@ const arrowLabels = {
   end: '终点箭头',
   both: '两端箭头',
 } as const;
+
+const anchorSideLabels: readonly [EdgeAnchorSide, string][] = [
+  ['left', '左'],
+  ['right', '右'],
+  ['top', '上'],
+  ['bottom', '下'],
+];
 
 function toEditableStyle(style: ResolvedEdgeStyle): EdgeStyle {
   return {
@@ -251,6 +268,44 @@ export default function EdgeInspector(props: EdgeInspectorProps) {
           </section>
 
           <section className="wst-inspector-section">
+            <h4>连接位置</h4>
+            {(['source', 'target'] as const).map((endpoint) => {
+              const currentStyle = file.presentation.edgeStyles?.[target.id];
+              const current =
+                endpoint === 'source' ? currentStyle?.sourceAnchor : currentStyle?.targetAnchor;
+              return (
+                <div className="wst-edge-anchor-row" key={endpoint}>
+                  <span className="wst-muted">{endpoint === 'source' ? '起点' : '终点'}</span>
+                  <div className="wst-edge-anchor-options">
+                    <button
+                      type="button"
+                      className={`wst-tool${!current ? ' is-selected' : ''}`}
+                      disabled={readOnly}
+                      onClick={() => props.onSetAnchor(target.id, endpoint, null)}
+                    >
+                      自动
+                    </button>
+                    {anchorSideLabels.map(([side, label]) => (
+                      <button
+                        key={side}
+                        type="button"
+                        className={`wst-tool${current?.side === side && (current.offset ?? 0.5) === 0.5 ? ' is-selected' : ''}`}
+                        disabled={readOnly}
+                        onClick={() => props.onSetAnchor(target.id, endpoint, { side })}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              );
+            })}
+            <p className="wst-muted">
+              也可以在画布上选中连线后，直接拖动两端的蓝色圆点吸附到节点任意位置。
+            </p>
+          </section>
+
+          <section className="wst-inspector-section">
             <h4>外观</h4>
             <svg className="wst-edge-preview" viewBox="0 0 240 40" aria-label="连线样式预览">
               <defs>
@@ -398,7 +453,12 @@ export default function EdgeInspector(props: EdgeInspectorProps) {
                   className="wst-tool is-accent"
                   disabled={!dirty}
                   onClick={() => {
-                    props.onApplyStyle(target.id, draft);
+                    const current = file.presentation.edgeStyles?.[target.id];
+                    props.onApplyStyle(target.id, {
+                      ...draft,
+                      ...(current?.sourceAnchor ? { sourceAnchor: current.sourceAnchor } : {}),
+                      ...(current?.targetAnchor ? { targetAnchor: current.targetAnchor } : {}),
+                    });
                     setBaseSignature(styleSignature(draft));
                     setConflict(false);
                     props.onDraftChange(false);
@@ -411,7 +471,15 @@ export default function EdgeInspector(props: EdgeInspectorProps) {
                   className="wst-tool"
                   disabled={!file.presentation.edgeStyles?.[target.id]}
                   onClick={() => {
-                    props.onApplyStyle(target.id, null);
+                    const current = file.presentation.edgeStyles?.[target.id];
+                    const resetAnchors = {
+                      ...(current?.sourceAnchor ? { sourceAnchor: current.sourceAnchor } : {}),
+                      ...(current?.targetAnchor ? { targetAnchor: current.targetAnchor } : {}),
+                    };
+                    props.onApplyStyle(
+                      target.id,
+                      Object.keys(resetAnchors).length > 0 ? resetAnchors : null,
+                    );
                     const fallback = resolveEdgeStyle(target.type);
                     setDraft(toEditableStyle(fallback));
                     setBaseSignature(styleSignature(toEditableStyle(fallback)));
@@ -434,7 +502,12 @@ export default function EdgeInspector(props: EdgeInspectorProps) {
                   disabled={!clipboard}
                   onClick={() => {
                     if (!clipboard) return;
-                    const next = toEditableStyle(clipboard);
+                    const current = file.presentation.edgeStyles?.[target.id];
+                    const next = {
+                      ...toEditableStyle(clipboard),
+                      ...(current?.sourceAnchor ? { sourceAnchor: current.sourceAnchor } : {}),
+                      ...(current?.targetAnchor ? { targetAnchor: current.targetAnchor } : {}),
+                    };
                     props.onApplyStyle(target.id, next);
                     setDraft(next);
                     setBaseSignature(styleSignature(next));
@@ -475,7 +548,16 @@ export default function EdgeInspector(props: EdgeInspectorProps) {
                         className="wst-tool"
                         onClick={() => {
                           if (window.confirm('仅将样式应用到这条原始关系？')) {
-                            props.onApplyStyle(edge.id, toEditableStyle(clipboard));
+                            const current = file.presentation.edgeStyles?.[edge.id];
+                            props.onApplyStyle(edge.id, {
+                              ...toEditableStyle(clipboard),
+                              ...(current?.sourceAnchor
+                                ? { sourceAnchor: current.sourceAnchor }
+                                : {}),
+                              ...(current?.targetAnchor
+                                ? { targetAnchor: current.targetAnchor }
+                                : {}),
+                            });
                           }
                         }}
                       >

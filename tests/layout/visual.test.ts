@@ -6,6 +6,7 @@ import {
   identityMatrix,
   invertMatrix,
   multiplyMatrix,
+  nearestAnchorOnNode,
   resolveVisualGraph,
   scaleMatrix,
   transformPoint,
@@ -283,6 +284,60 @@ describe('Phase 2 统一视觉几何', () => {
       targetSide: 'left',
     });
     expect(visualEdgePath(source, target, 'vertical')).toMatch(/^M .* C /);
+  });
+
+  it('prefers facing left/right sides for diagonally offset nodes in vertical layout', () => {
+    const graph = resolveVisualGraph(
+      createDemoDomain(),
+      presentation({ layoutDirection: 'vertical' }),
+    );
+    const base = graph.nodeById.n_exp;
+    const source = { ...base, position: { x: 42, y: 178 }, size: { width: 135, height: 80 } };
+    const target = { ...base, position: { x: 310, y: 64 }, size: { width: 127, height: 82 } };
+    expect(visualEdgeAnchors(source, target, 'vertical')).toMatchObject({
+      sourceSide: 'right',
+      targetSide: 'left',
+      source: { x: 177, y: 218 },
+      target: { x: 310, y: 105 },
+    });
+  });
+
+  it('applies manual anchor overrides with tangential bezier control points', () => {
+    const graph = resolveVisualGraph(
+      createDemoDomain(),
+      presentation({ layoutDirection: 'vertical' }),
+    );
+    const base = graph.nodeById.n_exp;
+    const source = { ...base, position: { x: 0, y: 0 }, size: { width: 200, height: 80 } };
+    const target = { ...base, position: { x: 0, y: 200 }, size: { width: 200, height: 80 } };
+    expect(visualEdgeAnchors(source, target, 'vertical').sourceSide).toBe('bottom');
+    const overrides = {
+      source: { side: 'right' as const, offset: 0.25 },
+      target: { side: 'top' as const, offset: 0.75 },
+    };
+    const anchors = visualEdgeAnchors(source, target, 'vertical', overrides);
+    expect(anchors).toMatchObject({
+      sourceSide: 'right',
+      targetSide: 'top',
+      source: { x: 200, y: 20 },
+      target: { x: 150, y: 200 },
+    });
+    const path = visualEdgePath(source, target, 'vertical', overrides);
+    const [, c1x, c1y, c2x, c2y] = /^M 200,20 C ([\d.]+),([\d.]+) ([\d.]+),([\d.]+) 150,200$/
+      .exec(path)!
+      .map(Number);
+    expect(c1x).toBeGreaterThan(200);
+    expect(c1y).toBe(20);
+    expect(c2x).toBe(150);
+    expect(c2y).toBeLessThan(200);
+  });
+
+  it('snaps dragged points to the nearest side with a normalized offset', () => {
+    const box = { position: { x: 0, y: 0 }, size: { width: 200, height: 100 } };
+    expect(nearestAnchorOnNode(box, { x: -30, y: 75 })).toEqual({ side: 'left', offset: 0.75 });
+    expect(nearestAnchorOnNode(box, { x: 230, y: 25 })).toEqual({ side: 'right', offset: 0.25 });
+    expect(nearestAnchorOnNode(box, { x: 50, y: -20 })).toEqual({ side: 'top', offset: 0.25 });
+    expect(nearestAnchorOnNode(box, { x: 150, y: 130 })).toEqual({ side: 'bottom', offset: 0.75 });
   });
 
   it('retains a bounded cross-axis lane for different branches on distinct dates', () => {
@@ -789,10 +844,10 @@ describe('Phase 2 统一视觉几何', () => {
       const g = resolveVisualGraph(
         domain,
         presentation({
-          branchScales: { n_writing_init: 0.5 },       // 排版分支缩放
+          branchScales: { n_writing_init: 0.5 }, // 排版分支缩放
           branchVisualScales: { n_writing_init: 0.8 }, // 几何分支缩放
-          nodeScales: { n_exp: 1.2 },                  // 节点排版缩放
-          nodeVisualScales: { n_exp: 1.5 },            // 节点几何缩放
+          nodeScales: { n_exp: 1.2 }, // 节点排版缩放
+          nodeVisualScales: { n_exp: 1.5 }, // 节点几何缩放
         }),
       );
 
@@ -802,16 +857,24 @@ describe('Phase 2 统一视觉几何', () => {
       expect(writingNode.branchLayoutScale).toBe(0.5);
       expect(writingNode.branchVisualScale).toBe(0.8);
       // visualSize 等于 layoutSize 乘以 0.8
-      expect(writingNode.visualSize!.width).toBe(Math.round(writingNode.layoutSize!.width * 0.8 * 100) / 100);
-      expect(writingNode.visualSize!.height).toBe(Math.round(writingNode.layoutSize!.height * 0.8 * 100) / 100);
+      expect(writingNode.visualSize!.width).toBe(
+        Math.round(writingNode.layoutSize!.width * 0.8 * 100) / 100,
+      );
+      expect(writingNode.visualSize!.height).toBe(
+        Math.round(writingNode.layoutSize!.height * 0.8 * 100) / 100,
+      );
 
       const expNode = g.nodeById.n_exp;
       expect(expNode.effectiveLayoutScale).toBe(1.2);
       expect(expNode.effectiveVisualScale).toBe(1.5);
       expect(expNode.layoutScale).toBe(1.2);
       expect(expNode.visualScale).toBe(1.5);
-      expect(expNode.visualSize!.width).toBe(Math.round(expNode.layoutSize!.width * 1.5 * 100) / 100);
-      expect(expNode.visualSize!.height).toBe(Math.round(expNode.layoutSize!.height * 1.5 * 100) / 100);
+      expect(expNode.visualSize!.width).toBe(
+        Math.round(expNode.layoutSize!.width * 1.5 * 100) / 100,
+      );
+      expect(expNode.visualSize!.height).toBe(
+        Math.round(expNode.layoutSize!.height * 1.5 * 100) / 100,
+      );
     });
   });
 });

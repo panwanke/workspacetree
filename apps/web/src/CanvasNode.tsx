@@ -3,6 +3,7 @@ import {
   Handle,
   NodeResizer,
   Position,
+  useUpdateNodeInternals,
   useViewport,
   type Node,
   type NodeProps,
@@ -64,6 +65,8 @@ export interface CardNodeData extends Record<string, unknown> {
   isCut?: boolean;
   resizeMode?: 'box' | 'uniform' | 'branch';
   dragResizeBindings?: DragResizeBindings;
+  /** 本节点已被手工锚点使用的非中点连接点规格：`${side}:${offset}`。 */
+  customAnchors?: { source: readonly string[]; target: readonly string[] };
   hasChildren?: boolean;
   autoSaveEnabled?: boolean;
   autoSaveInterval?: number;
@@ -83,11 +86,42 @@ export interface CardNodeData extends Record<string, unknown> {
 
 export type CardNode = Node<CardNodeData, 'card'>;
 
+function parseCustomAnchor(spec: string): { position: Position; style: CSSProperties } | null {
+  const [side, offsetText] = spec.split(':');
+  const offset = Number(offsetText);
+  if (
+    !Number.isFinite(offset) ||
+    (side !== 'left' && side !== 'right' && side !== 'top' && side !== 'bottom')
+  ) {
+    return null;
+  }
+  const pct = `${Math.min(1, Math.max(0, offset)) * 100}%`;
+  const position =
+    side === 'left'
+      ? Position.Left
+      : side === 'right'
+        ? Position.Right
+        : side === 'top'
+          ? Position.Top
+          : Position.Bottom;
+  return {
+    position,
+    style: side === 'left' || side === 'right' ? { top: pct } : { left: pct },
+  };
+}
+
 /** 普通节点与折叠摘要共用卡片；支持 Excalidraw/Canvas 双模式缩放、缩小时标题自动放大与行内 Markdown 编辑。 */
 export default function CanvasNode({ id, data, selected }: NodeProps<CardNode>) {
   const horizontal = data.direction === 'horizontal';
   const accent = data.accentColor ?? '#475569';
   const { zoom } = useViewport();
+  const updateNodeInternals = useUpdateNodeInternals();
+  const customSource = data.customAnchors?.source ?? [];
+  const customTarget = data.customAnchors?.target ?? [];
+  const customAnchorKey = `${customSource.join(',')}|${customTarget.join(',')}`;
+  useEffect(() => {
+    updateNodeInternals(id);
+  }, [id, customAnchorKey, updateNodeInternals]);
   const [titleDraft, setTitleDraft] = useState(data.title);
   const [noteDraft, setNoteDraft] = useState(data.note ?? '');
   const [draftAssets, setDraftAssets] = useState<Record<string, AssetRecord>>({});
@@ -414,6 +448,26 @@ export default function CanvasNode({ id, data, selected }: NodeProps<CardNode>) 
                 title={isPrimary ? '拖拽连接到其他节点' : undefined}
               />
             );
+          }),
+        )}
+      {!data.isEditing &&
+        (['source', 'target'] as const).flatMap((type) =>
+          (type === 'source' ? customSource : customTarget).flatMap((spec) => {
+            const parsed = parseCustomAnchor(spec);
+            if (!parsed) return [];
+            return [
+              <Handle
+                key={`${type}-${spec}`}
+                id={`${type}-${spec}`}
+                type={type}
+                position={parsed.position}
+                style={parsed.style}
+                isConnectable={!data.readOnly && !data.isEditing}
+                isConnectableStart={!data.readOnly && !data.isEditing}
+                isConnectableEnd={!data.readOnly && !data.isEditing}
+                className="wst-handle is-custom"
+              />,
+            ];
           }),
         )}
       {data.isEditing ? (

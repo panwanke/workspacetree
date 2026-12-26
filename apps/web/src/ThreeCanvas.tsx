@@ -193,7 +193,7 @@ export default function ThreeCanvas({
       const source = graph.nodeById[edge.sourceId];
       const target = graph.nodeById[edge.targetId];
       if (!source || !target) continue;
-      const anchors = visualEdgeAnchors(source, target, graph.direction);
+      const anchors = visualEdgeAnchors(source, target, graph.direction, edge.anchors);
       const start = new THREE.Vector3(
         anchors.source.x,
         projectVisualNode(source).y + 2,

@@ -16,6 +16,9 @@ import {
   LOD_SCALE_THRESHOLD,
   type AnchorSide,
   type DateAnchor,
+  type EdgeAnchorOverride,
+  type EdgeAnchorPoint,
+  type EdgeAnchors,
   type LayoutDirection,
   type LayoutOptions,
   type Point,
@@ -238,8 +241,12 @@ export function resolveVisualGraph(
     const nodeVisual = (presentation.nodeVisualScales ?? {})[node.id] ?? 1;
 
     const metrics = derivedScaleMetrics[node.id];
-    const effLayout = metrics ? metrics.effectiveLayoutRatio : Math.max(0.1, branchLayout * nodeLayout);
-    const effVisual = metrics ? metrics.effectiveVisualRatio : Math.max(0.1, branchVisual * nodeVisual);
+    const effLayout = metrics
+      ? metrics.effectiveLayoutRatio
+      : Math.max(0.1, branchLayout * nodeLayout);
+    const effVisual = metrics
+      ? metrics.effectiveVisualRatio
+      : Math.max(0.1, branchVisual * nodeVisual);
 
     effectiveLayoutScales[node.id] = effLayout;
     effectiveVisualScales[node.id] = effVisual;
@@ -487,6 +494,14 @@ function nearestVisible(
   return null;
 }
 
+function manualAnchorOverrides(style: EdgeStyle | undefined): EdgeAnchorOverride | undefined {
+  if (!style?.sourceAnchor && !style?.targetAnchor) return undefined;
+  return {
+    ...(style.sourceAnchor ? { source: style.sourceAnchor } : {}),
+    ...(style.targetAnchor ? { target: style.targetAnchor } : {}),
+  };
+}
+
 export function resolveVisualEdges(
   edges: readonly Edge[],
   _nodes: readonly Node[],
@@ -522,6 +537,7 @@ export function resolveVisualEdges(
       aggregatedCount: 1,
       color,
       style2d: resolveEdgeStyle(edge.type, edgeStyles?.[edge.id], edgeColors?.get(edge.id)),
+      anchors: manualAnchorOverrides(edgeStyles?.[edge.id]),
       direct: isDirectVisualEdge(edge, sourceId, targetId),
       mixedStyleFields: [],
     });
@@ -543,6 +559,9 @@ export function resolveVisualEdges(
           edgeColors?.get(originals[0]!.id),
         )
       : aggregated.style;
+    group.anchors = group.direct
+      ? manualAnchorOverrides(edgeStyles?.[originals[0]!.id])
+      : undefined;
   }
   return [...groups.values()];
 }
@@ -556,11 +575,61 @@ export function projectVisualNode(node: VisualNode): { x: number; y: number; z: 
   };
 }
 
+function clamp01(value: number): number {
+  return Math.min(1, Math.max(0, value));
+}
+
+export function anchorPointOnBox(
+  node: Pick<VisualNode, 'position' | 'size'>,
+  side: AnchorSide,
+  offset: number,
+): Point {
+  const t = clamp01(offset);
+  switch (side) {
+    case 'left':
+      return { x: node.position.x, y: node.position.y + node.size.height * t };
+    case 'right':
+      return { x: node.position.x + node.size.width, y: node.position.y + node.size.height * t };
+    case 'top':
+      return { x: node.position.x + node.size.width * t, y: node.position.y };
+    case 'bottom':
+      return {
+        x: node.position.x + node.size.width * t,
+        y: node.position.y + node.size.height,
+      };
+  }
+}
+
+function pointOnSide(node: VisualNode, side: AnchorSide, offset: number): Point {
+  return anchorPointOnBox(node, side, offset);
+}
+
+/** 候选锚点对的“顺滑代价”：轴向距离 + 跨轴绕行惩罚 + 逆向回折惩罚 + 布局主轴轻微偏好。 */
+function anchorPairCost(
+  source: Point,
+  target: Point,
+  axis: 'horizontal' | 'vertical',
+  direction: LayoutDirection,
+): number {
+  const dx = target.x - source.x;
+  const dy = target.y - source.y;
+  const along = axis === 'horizontal' ? dx : dy;
+  const cross = axis === 'horizontal' ? dy : dx;
+  const backtrack = along < 0 ? -along * 3 : 0;
+  const mainAxisBias = (direction === 'horizontal' ? 'horizontal' : 'vertical') === axis ? -24 : 0;
+  return Math.hypot(dx, dy) + Math.abs(cross) * 1.6 + backtrack + mainAxisBias;
+}
+
+/**
+ * 统一锚点解析：优先采用手工覆盖，否则按几何代价自动选择最顺的一对相对边。
+ * 竖向布局中同列父子仍走上/下；斜向错开的节点会自动改用更短的左右连接。
+ */
 export function visualEdgeAnchors(
   source: VisualNode,
   target: VisualNode,
   direction: LayoutDirection,
-): { source: Point; target: Point; sourceSide: AnchorSide; targetSide: AnchorSide } {
+  overrides?: EdgeAnchorOverride | null,
+): EdgeAnchors {
   const sourceCenter = {
     x: source.position.x + source.size.width / 2,
     y: source.position.y + source.size.height / 2,
@@ -571,66 +640,154 @@ export function visualEdgeAnchors(
   };
   const dx = targetCenter.x - sourceCenter.x;
   const dy = targetCenter.y - sourceCenter.y;
-  const separatedX = Math.abs(dx) >= (source.size.width + target.size.width) / 2;
-  const separatedY = Math.abs(dy) >= (source.size.height + target.size.height) / 2;
-  const horizontal =
-    direction === 'horizontal' ? separatedX || !separatedY : !separatedY && separatedX;
-  if (horizontal) {
-    return {
-      source: {
-        x: sourceCenter.x + ((dx >= 0 ? 1 : -1) * source.size.width) / 2,
-        y: sourceCenter.y,
-      },
-      target: {
-        x: targetCenter.x + ((dx >= 0 ? -1 : 1) * target.size.width) / 2,
-        y: targetCenter.y,
-      },
-      sourceSide: dx >= 0 ? 'right' : 'left',
-      targetSide: dx >= 0 ? 'left' : 'right',
-    };
-  }
-  return {
-    source: {
-      x: sourceCenter.x,
-      y: sourceCenter.y + ((dy >= 0 ? 1 : -1) * source.size.height) / 2,
-    },
-    target: {
-      x: targetCenter.x,
-      y: targetCenter.y + ((dy >= 0 ? -1 : 1) * target.size.height) / 2,
-    },
-    sourceSide: dy >= 0 ? 'bottom' : 'top',
-    targetSide: dy >= 0 ? 'top' : 'bottom',
+  const horizontalSides = {
+    sourceSide: (dx >= 0 ? 'right' : 'left') as AnchorSide,
+    targetSide: (dx >= 0 ? 'left' : 'right') as AnchorSide,
   };
+  const verticalSides = {
+    sourceSide: (dy >= 0 ? 'bottom' : 'top') as AnchorSide,
+    targetSide: (dy >= 0 ? 'top' : 'bottom') as AnchorSide,
+  };
+  const horizontalSource = pointOnSide(source, horizontalSides.sourceSide, 0.5);
+  const horizontalTarget = pointOnSide(target, horizontalSides.targetSide, 0.5);
+  const verticalSource = pointOnSide(source, verticalSides.sourceSide, 0.5);
+  const verticalTarget = pointOnSide(target, verticalSides.targetSide, 0.5);
+  const useHorizontal =
+    anchorPairCost(horizontalSource, horizontalTarget, 'horizontal', direction) <=
+    anchorPairCost(verticalSource, verticalTarget, 'vertical', direction);
+  const auto = useHorizontal
+    ? {
+        source: horizontalSource,
+        target: horizontalTarget,
+        ...horizontalSides,
+      }
+    : {
+        source: verticalSource,
+        target: verticalTarget,
+        ...verticalSides,
+      };
+  const sourceSide = overrides?.source?.side ?? auto.sourceSide;
+  const targetSide = overrides?.target?.side ?? auto.targetSide;
+  const sourceOffset = overrides?.source ? clamp01(overrides.source.offset ?? 0.5) : 0.5;
+  const targetOffset = overrides?.target ? clamp01(overrides.target.offset ?? 0.5) : 0.5;
+  return {
+    source: pointOnSide(source, sourceSide, sourceOffset),
+    target: pointOnSide(target, targetSide, targetOffset),
+    sourceSide,
+    targetSide,
+    sourceOffset,
+    targetOffset,
+  };
+}
+
+/** 将画布上的点吸附到节点边框最近的一边，返回边名与沿边归一化位置。 */
+export function nearestAnchorOnNode(
+  node: Pick<VisualNode, 'position' | 'size'>,
+  point: Point,
+): EdgeAnchorPoint {
+  const left = node.position.x;
+  const right = left + node.size.width;
+  const top = node.position.y;
+  const bottom = top + node.size.height;
+  const width = Math.max(1, node.size.width);
+  const height = Math.max(1, node.size.height);
+  const candidates: { side: AnchorSide; offset: number; distance: number }[] = [
+    (() => {
+      const y = Math.min(bottom, Math.max(top, point.y));
+      return {
+        side: 'left',
+        offset: (y - top) / height,
+        distance: Math.hypot(point.x - left, point.y - y),
+      };
+    })(),
+    (() => {
+      const y = Math.min(bottom, Math.max(top, point.y));
+      return {
+        side: 'right',
+        offset: (y - top) / height,
+        distance: Math.hypot(point.x - right, point.y - y),
+      };
+    })(),
+    (() => {
+      const x = Math.min(right, Math.max(left, point.x));
+      return {
+        side: 'top',
+        offset: (x - left) / width,
+        distance: Math.hypot(point.x - x, point.y - top),
+      };
+    })(),
+    (() => {
+      const x = Math.min(right, Math.max(left, point.x));
+      return {
+        side: 'bottom',
+        offset: (x - left) / width,
+        distance: Math.hypot(point.x - x, point.y - bottom),
+      };
+    })(),
+  ];
+  const best = candidates.reduce((a, b) => (b.distance < a.distance ? b : a));
+  return { side: best.side, offset: Math.round(clamp01(best.offset) * 1000) / 1000 };
 }
 
 export function visualEdgePath(
   source: VisualNode,
   target: VisualNode,
   direction: LayoutDirection,
+  overrides?: EdgeAnchorOverride | null,
 ): string {
-  const anchors = visualEdgeAnchors(source, target, direction);
-  return directionalBezierPath(anchors.source, anchors.target, anchors.sourceSide);
+  const anchors = visualEdgeAnchors(source, target, direction, overrides);
+  return directionalBezierPath(
+    anchors.source,
+    anchors.target,
+    anchors.sourceSide,
+    anchors.targetSide,
+  );
 }
 
+function sideNormal(side: AnchorSide): Point {
+  switch (side) {
+    case 'left':
+      return { x: -1, y: 0 };
+    case 'right':
+      return { x: 1, y: 0 };
+    case 'top':
+      return { x: 0, y: -1 };
+    case 'bottom':
+      return { x: 0, y: 1 };
+  }
+}
+
+/**
+ * 生成贝塞尔路径。传入 targetDirection 时，两端控制点分别沿各自侧边的法线外推，
+ * 保证混合朝向（如右→上）也能平滑出入；省略 targetDirection 时保持旧版单轴行为。
+ */
 export function directionalBezierPath(
   source: Point,
   target: Point,
   direction: LayoutDirection | AnchorSide,
+  targetDirection?: AnchorSide,
 ): string {
-  const horizontal = direction === 'horizontal' || direction === 'left' || direction === 'right';
-  const offset = horizontal ? target.x - source.x : target.y - source.y;
-  const sign =
-    direction === 'right' || direction === 'bottom'
-      ? 1
-      : direction === 'left' || direction === 'top'
-        ? -1
-        : Math.sign(offset);
-  const spread = sign * Math.abs(offset) * 0.45;
-  const c1 = horizontal
-    ? { x: source.x + spread, y: source.y }
-    : { x: source.x, y: source.y + spread };
-  const c2 = horizontal
-    ? { x: target.x - spread, y: target.y }
-    : { x: target.x, y: target.y - spread };
+  let c1: Point;
+  let c2: Point;
+  if (targetDirection) {
+    const src = sideNormal(direction as AnchorSide);
+    const tgt = sideNormal(targetDirection);
+    const span = Math.max(Math.abs(target.x - source.x), Math.abs(target.y - source.y));
+    const spread = Math.min(240, Math.max(30, span * 0.42));
+    c1 = { x: source.x + src.x * spread, y: source.y + src.y * spread };
+    c2 = { x: target.x + tgt.x * spread, y: target.y + tgt.y * spread };
+  } else {
+    const horizontal = direction === 'horizontal' || direction === 'left' || direction === 'right';
+    const offset = horizontal ? target.x - source.x : target.y - source.y;
+    const sign =
+      direction === 'right' || direction === 'bottom'
+        ? 1
+        : direction === 'left' || direction === 'top'
+          ? -1
+          : Math.sign(offset);
+    const spread = sign * Math.abs(offset) * 0.45;
+    c1 = horizontal ? { x: source.x + spread, y: source.y } : { x: source.x, y: source.y + spread };
+    c2 = horizontal ? { x: target.x - spread, y: target.y } : { x: target.x, y: target.y - spread };
+  }
   return `M ${round(source.x)},${round(source.y)} C ${round(c1.x)},${round(c1.y)} ${round(c2.x)},${round(c2.y)} ${round(target.x)},${round(target.y)}`;
 }

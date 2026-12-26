@@ -27,6 +27,7 @@ import {
   resolveLayoutDirection,
   resolveVisualGraph,
   visualEdgeAnchors,
+  type EdgeAnchorPoint,
   type LayoutDirection,
   type LayoutStrategy,
   type MultiSpineHighlight,
@@ -42,6 +43,7 @@ import {
   type AssetRecord,
   type BranchFile,
   type Edge,
+  type EdgeAnchorSide,
   type EdgeStyle,
   type HierarchyEdgeRole,
 } from '@workspacetree/schema';
@@ -65,7 +67,7 @@ import ConnectionDialog, { type ConnectionRequest } from './ConnectionDialog';
 import EdgeStyleBatchDialog from './EdgeStyleBatchDialog';
 import { useCanvasNodeDrag } from './useCanvasNodeDrag';
 import DateDirectory from './DateDirectory';
-import RelationEdge from './RelationEdge';
+import RelationEdge, { type SetEdgeAnchor } from './RelationEdge';
 import TimelineAxis from './TimelineAxis';
 import WorkspaceInspector, { type ScaleKind } from './WorkspaceInspector';
 import WorkspaceTodos from './WorkspaceTodos';
@@ -152,6 +154,35 @@ const FIT_PADDING: Record<LayoutDirection, FitViewOptions['padding']> = {
   vertical: { top: '6%', bottom: '6%', left: '88px', right: '5%' },
   horizontal: { top: '48px', bottom: '6%', left: '6%', right: '6%' },
 };
+const EDGE_HANDLE_RE = /^(source|target)-(left|right|top|bottom)(?::(\d+(?:\.\d+)?))?$/;
+
+function parseEdgeHandle(handle: string | null | undefined): {
+  type: 'source' | 'target';
+  side: EdgeAnchorSide;
+  offset?: number;
+} | null {
+  if (!handle) return null;
+  const match = EDGE_HANDLE_RE.exec(handle);
+  if (!match) return null;
+  const [, type, side, offsetText] = match;
+  return {
+    type: type as 'source' | 'target',
+    side: side as EdgeAnchorSide,
+    ...(offsetText === undefined ? {} : { offset: Math.min(1, Math.max(0, Number(offsetText))) }),
+  };
+}
+
+function anchorHandleSpec(anchor: EdgeAnchorPoint): string {
+  const offset = anchor.offset ?? 0.5;
+  return offset === 0.5 ? anchor.side : `${anchor.side}:${Math.round(offset * 1000) / 1000}`;
+}
+
+function manualHandleId(
+  type: 'source' | 'target',
+  anchor: EdgeAnchorPoint | null | undefined,
+): string | undefined {
+  return anchor ? `${type}-${anchorHandleSpec(anchor)}` : undefined;
+}
 
 function download(filename: string, content: string, mime: string): void {
   const url = URL.createObjectURL(new Blob([content], { type: mime }));
@@ -342,6 +373,11 @@ export default function App({
     end: 'source' | 'target';
   } | null>(null);
   const draggingEdge = useRef<Edge | null>(null);
+  const [connecting, setConnecting] = useState(false);
+  const setAnchorHandlerRef = useRef<SetEdgeAnchor>(() => {});
+  const handleSetEdgeAnchor = useCallback<SetEdgeAnchor>((edgeId, endpoint, anchor) => {
+    setAnchorHandlerRef.current(edgeId, endpoint, anchor);
+  }, []);
   // 记录连线真实起点节点，用于校正 Loose 模式下重叠 handle 造成的方向反转。
   const connectStartNodeId = useRef<string | null>(null);
   const [branchClipboard, setBranchClipboard] = useState<{
@@ -1011,6 +1047,26 @@ export default function App({
 
     const childHierarchyMap = buildHierarchy(file.domain.nodes, file.domain.edges).children;
     const notes = readMarkdownBlocks(file.domain.blocks);
+    const customAnchorsByNode = new Map<string, { source: Set<string>; target: Set<string> }>();
+    for (const edge of file.domain.edges) {
+      const style = file.presentation.edgeStyles?.[edge.id];
+      if (style?.sourceAnchor) {
+        let entry = customAnchorsByNode.get(edge.fromNodeId);
+        if (!entry) {
+          entry = { source: new Set(), target: new Set() };
+          customAnchorsByNode.set(edge.fromNodeId, entry);
+        }
+        entry.source.add(anchorHandleSpec(style.sourceAnchor));
+      }
+      if (style?.targetAnchor) {
+        let entry = customAnchorsByNode.get(edge.toNodeId);
+        if (!entry) {
+          entry = { source: new Set(), target: new Set() };
+          customAnchorsByNode.set(edge.toNodeId, entry);
+        }
+        entry.target.add(anchorHandleSpec(style.targetAnchor));
+      }
+    }
 
     const flowNodes: CardNode[] = graph.nodes.map((visual) => {
       const node = nodeMap.get(visual.id)!;
@@ -1067,6 +1123,10 @@ export default function App({
             resizeProportional: keybindings.resizeProportional,
             resizeBranch: keybindings.resizeBranch,
             resizeNodeScale: keybindings.resizeNodeScale,
+          },
+          customAnchors: {
+            source: [...(customAnchorsByNode.get(visual.id)?.source ?? [])].sort(),
+            target: [...(customAnchorsByNode.get(visual.id)?.target ?? [])].sort(),
           },
           hasChildren,
           onToggleCollapse: (targetId: string) => {
@@ -1138,17 +1198,17 @@ export default function App({
         };
         const hasStartArrow = style.arrow === 'start' || style.arrow === 'both';
         const hasEndArrow = style.arrow === 'end' || style.arrow === 'both';
-        const anchors = visualEdgeAnchors(
-          graph.nodeById[edge.sourceId],
-          graph.nodeById[edge.targetId],
-          graph.direction,
-        );
+        const sourceNode = graph.nodeById[edge.sourceId];
+        const targetNode = graph.nodeById[edge.targetId];
+        const anchors = visualEdgeAnchors(sourceNode, targetNode, graph.direction, edge.anchors);
         return {
           id: edge.id,
           source: edge.sourceId,
           target: edge.targetId,
-          sourceHandle: `source-${anchors.sourceSide}`,
-          targetHandle: `target-${anchors.targetSide}`,
+          sourceHandle:
+            manualHandleId('source', edge.anchors?.source) ?? `source-${anchors.sourceSide}`,
+          targetHandle:
+            manualHandleId('target', edge.anchors?.target) ?? `target-${anchors.targetSide}`,
           type: 'relation',
           selected,
           reconnectable:
@@ -1167,6 +1227,10 @@ export default function App({
             dashArray: style.dashArray,
             aggregatedCount: edge.aggregatedCount,
             note: direct ? original?.note : undefined,
+            readOnly,
+            onSetAnchor: readOnly ? undefined : handleSetEdgeAnchor,
+            sourceBox: { position: sourceNode.position, size: sourceNode.size },
+            targetBox: { position: targetNode.position, size: targetNode.size },
           },
         };
       });
@@ -1202,6 +1266,7 @@ export default function App({
     settings.autoSaveInterval,
     controller,
     guard,
+    handleSetEdgeAnchor,
   ]);
 
   const highlightNodeKey = derived.highlight.nodeIds.join('|');
@@ -1757,6 +1822,19 @@ export default function App({
     guard(() => controller.runFromLatest((latest) => setEdgeStyleEntry(latest, edgeId, style)));
   }
 
+  setAnchorHandlerRef.current = (edgeId, endpoint, anchor) => {
+    if (!controller || readOnly) return;
+    guard(() =>
+      controller.runFromLatest((latest) => {
+        const nextStyle: EdgeStyle = { ...latest.presentation.edgeStyles?.[edgeId] };
+        const field = endpoint === 'source' ? 'sourceAnchor' : 'targetAnchor';
+        if (anchor) nextStyle[field] = anchor;
+        else delete nextStyle[field];
+        return setEdgeStyleEntry(latest, edgeId, nextStyle);
+      }),
+    );
+  };
+
   async function applyBatchEdgeStyles(edgeIds: string[]): Promise<void> {
     if (!controller || readOnly || !edgeStyleClipboard) {
       throw new Error('当前项目不可编辑或没有可应用的样式');
@@ -1782,7 +1860,17 @@ export default function App({
       }
       return setEdgeStylesEntry(
         latest,
-        edgeIds.map((edgeId) => ({ edgeId, style })),
+        edgeIds.map((edgeId) => {
+          const existing = latest.presentation.edgeStyles?.[edgeId];
+          return {
+            edgeId,
+            style: {
+              ...style,
+              ...(existing?.sourceAnchor ? { sourceAnchor: existing.sourceAnchor } : {}),
+              ...(existing?.targetAnchor ? { targetAnchor: existing.targetAnchor } : {}),
+            },
+          };
+        }),
       );
     });
   }
@@ -1820,23 +1908,34 @@ export default function App({
   function applyReconnect(edge: Edge, source: string, target: string): void {
     if (!controller || readOnly || (edge.fromNodeId === source && edge.toNodeId === target)) return;
     if (edge.type === 'hierarchy') {
-      if (edge.toNodeId === target) moveBranch(target, source);
+      if (edge.toNodeId === target) {
+        moveBranch(target, source);
+        applyEdgeStyle(edge.id, null);
+      }
       return;
     }
     const type = edge.type;
     guard(async () => {
-      await controller.runFromLatest(({ domain }) =>
-        saveRelationEntry(
-          domain,
+      await controller.runFromLatest((latest) => {
+        const entry = saveRelationEntry(
+          latest.domain,
           {
             type,
-            note: domain.edges.find(({ id }) => id === edge.id)?.note,
+            note: latest.domain.edges.find(({ id }) => id === edge.id)?.note,
             fromNodeId: source,
             toNodeId: target,
           },
           edge.id,
-        ),
-      );
+        );
+        const clearAnchors = setEdgeStyleEntry(latest, edge.id, null);
+        if (!entry) return clearAnchors;
+        if (!clearAnchors) return entry;
+        return {
+          ...entry,
+          forward: [...entry.forward, ...clearAnchors.forward],
+          inverse: [...clearAnchors.inverse, ...entry.inverse],
+        };
+      });
       if (!controller.getSnapshot().error) setSelectedEdgeId(null);
       setFocusEdgeId(null);
     });
@@ -1844,7 +1943,15 @@ export default function App({
 
   function reconnectConnection(flowEdge: FlowEdge, connection: Connection): void {
     const edge = directConnection(flowEdge);
-    if (edge) applyReconnect(edge, connection.source, connection.target);
+    if (!edge) return;
+    if (connection.source === edge.fromNodeId && connection.target === edge.toNodeId) {
+      const sourceAnchor = parseEdgeHandle(connection.sourceHandle);
+      const targetAnchor = parseEdgeHandle(connection.targetHandle);
+      if (sourceAnchor) handleSetEdgeAnchor(edge.id, 'source', sourceAnchor);
+      if (targetAnchor) handleSetEdgeAnchor(edge.id, 'target', targetAnchor);
+      return;
+    }
+    applyReconnect(edge, connection.source, connection.target);
   }
 
   function handleConnect(connection: Connection): void {
@@ -2429,7 +2536,7 @@ export default function App({
             </Suspense>
           ) : (
             <ReactFlow
-              className={`wst-flow-${layoutDirection}`}
+              className={`wst-flow-${layoutDirection}${connecting ? ' is-connecting' : ''}`}
               nodes={nodes}
               edges={derived.flowEdges}
               nodeTypes={nodeTypes}
@@ -2551,17 +2658,21 @@ export default function App({
               onReconnect={reconnectConnection}
               onReconnectStart={(_, edge) => {
                 setPendingReconnect(null);
+                setConnecting(true);
                 draggingEdge.current = directConnection(edge) ?? null;
               }}
               onReconnectEnd={() => {
+                setConnecting(false);
                 draggingEdge.current = null;
               }}
               onConnect={handleConnect}
               onConnectStart={(_, params) => {
                 connectStartNodeId.current = params.nodeId;
+                setConnecting(true);
               }}
               onConnectEnd={() => {
                 connectStartNodeId.current = null;
+                setConnecting(false);
               }}
               isValidConnection={({ source, target }) => {
                 if (source === target) return false;
@@ -3132,7 +3243,11 @@ export default function App({
           inert={projectView === 'todos'}
           file={file}
           node={selectedNode}
-          visualNode={selectedNode && derived?.graph ? (derived.graph.nodeById[selectedNode.id] ?? null) : null}
+          visualNode={
+            selectedNode && derived?.graph
+              ? (derived.graph.nodeById[selectedNode.id] ?? null)
+              : null
+          }
           visualEdge={selectedVisualEdge ?? null}
           selectedEdges={selectedEdgeDetails}
           focusEdgeId={selectedOriginalEdge?.id ?? null}
@@ -3161,6 +3276,7 @@ export default function App({
           onRevealEdge={revealConnection}
           onSetEdgeNote={setEdgeNote}
           onApplyEdgeStyle={applyEdgeStyle}
+          onSetEdgeAnchor={handleSetEdgeAnchor}
           onCopyEdgeStyle={setEdgeStyleClipboard}
           onOpenEdgeBatch={() => setEdgeBatchOpen(true)}
           onEdgeDraftChange={setEdgeDraftDirty}
